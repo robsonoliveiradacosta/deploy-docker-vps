@@ -1,0 +1,25 @@
+# Build/IDE - nao precisam ir para o contexto de build
+target/
+.git/
+.github/
+.idea/
+.vscode/
+.claude/
+*.iml
+*.iws
+*.ipr
+
+# Infra/segredos - nunca entram na imagem
+compose*.yaml
+compose*.yml
+.env
+.env.*
+!.env.example
+
+# Docs
+HELP.md
+README.md
+*.md
+
+# O jar do wrapper e baixado durante o build (distributionType=only-script)
+.mvn/wrapper/maven-wrapper.jar

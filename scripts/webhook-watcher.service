@@ -1,0 +1,24 @@
+# Instale em /etc/systemd/system/webhook-watcher.service (troque SEU_USUARIO_SERVER).
+# Depois:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now webhook-watcher
+#   sudo systemctl status webhook-watcher
+#   sudo journalctl -u webhook-watcher -f
+[Unit]
+Description=Webhook Watcher para deploy do deploy-docker-vps
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/dockerlabs
+Environment=PROJECT_DIR=/dockerlabs
+ExecStart=/dockerlabs/scripts/watcher
+Restart=always
+RestartSec=3
+# Usuario nao-root, membro do grupo 'docker' (Principio do Menor Privilegio).
+User=SEU_USUARIO_SERVER
+Group=SEU_USUARIO_SERVER
+
+[Install]
+WantedBy=multi-user.target

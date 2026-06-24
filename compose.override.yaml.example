@@ -1,0 +1,16 @@
+# Ambiente de DESENVOLVIMENTO local.
+# Copie este arquivo para compose.override.yaml (que o Compose mescla sozinho).
+# Aqui fazemos BUILD local em vez de baixar a imagem do GHCR.
+services:
+  app:
+    image: deploy-docker-vps:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Constroi a imagem local em vez de tentar baixar do registry.
+    pull_policy: build
+    # Em dev expomos a porta direto para o host (sem reverse proxy).
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: dev

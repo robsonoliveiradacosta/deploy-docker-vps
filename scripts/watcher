@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Observa o diretorio de gatilho e executa o deploy quando a app Spring Boot
+# (via webhook validado) grava o arquivo deploy.trigger ali.
+# Rodado pelo systemd: scripts/webhook-watcher.service
+# Requer: inotify-tools  ->  sudo apt install inotify-tools
+set -uo pipefail
+
+PROJECT_DIR="${PROJECT_DIR:-/dockerlabs}"
+TRIGGER_DIR="${TRIGGER_DIR:-$PROJECT_DIR/data/deploy}"
+
+# Garante o diretorio com permissao para o container (uid nao-root) escrever.
+mkdir -p "$TRIGGER_DIR"
+chmod 0777 "$TRIGGER_DIR" 2>/dev/null || true
+
+echo "[watcher] observando '$TRIGGER_DIR' - deploy em '$PROJECT_DIR'"
+
+deploy() {
+  echo "[watcher] $(date -Is) gatilho detectado - iniciando deploy"
+  cd "$PROJECT_DIR" || return 1
+  docker compose pull \
+    && docker compose up -d \
+    && docker image prune -f
+  echo "[watcher] deploy finalizado (exit=$?)"
+}
+
+# A cada escrita/criacao no diretorio, agrupa eventos (debounce) e faz deploy.
+while inotifywait -e close_write -e create -e modify "$TRIGGER_DIR" >/dev/null 2>&1; do
+  sleep 2
+  deploy || echo "[watcher] deploy FALHOU (ver logs acima)"
+done
