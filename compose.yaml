@@ -1,0 +1,86 @@
+# Configuracao de PRODUCAO.
+#
+# - app    : a API Spring Boot (imagem pronta do GHCR). So acessivel pela rede
+#            interna; quem fala com a internet e o Nginx.
+# - nginx  : reverse proxy + terminacao TLS (portas 80/443). Profile "proxy".
+# - certbot: emite/renova os certificados Let's Encrypt. Profile "proxy".
+#
+# Em PRODUCAO o servidor deve ter COMPOSE_PROFILES=proxy no .env, fazendo o nginx
+# e o certbot subirem junto. LOCALMENTE, sem esse profile, sobe so a "app".
+# Para o primeiro certificado, rode uma vez: ./scripts/init-letsencrypt.sh
+name: deploy-docker-vps
+
+services:
+  app:
+    image: ghcr.io/${GITHUB_OWNER}/deploy-docker-vps:${IMAGE_TAG:-latest}
+    container_name: deploy-docker-vps
+    restart: unless-stopped
+    pull_policy: always
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0}
+    # Sem porta publicada: o Nginx alcanca "app:8080" pela rede do Compose.
+    expose:
+      - "8080"
+    # Volume do gatilho de deploy: a app grava aqui ao receber um webhook valido,
+    # e o watcher systemd do host observa este diretorio.
+    volumes:
+      - ./data/deploy:/deploy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - web
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: nginx
+    restart: unless-stopped
+    profiles: ["proxy"]
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Usado pelo envsubst no template (default.conf.template) e nos paths do cert.
+      SERVER_NAME: ${DOMINIO_SERVER}
+    volumes:
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - ./data/certbot/conf:/etc/letsencrypt:ro
+      - ./data/certbot/www:/var/www/certbot:ro
+    # 1) Renderiza os templates (envsubst) - precisamos chamar manualmente porque
+    #    ao sobrescrever o command o entrypoint do nginx pula esse passo.
+    # 2) Em background, recarrega a cada 6h para pegar certs renovados pelo certbot.
+    # 3) exec nginx em foreground (vira o processo principal -> recebe SIGTERM).
+    command:
+      - /bin/sh
+      - -c
+      - |
+        /docker-entrypoint.d/20-envsubst-on-templates.sh
+        ( while :; do sleep 6h; nginx -s reload; done ) &
+        exec nginx -g 'daemon off;'
+    networks:
+      - web
+
+  certbot:
+    image: certbot/certbot
+    container_name: certbot
+    profiles: ["proxy"]
+    volumes:
+      - ./data/certbot/conf:/etc/letsencrypt
+      - ./data/certbot/www:/var/www/certbot
+    # Tenta renovar a cada 12h (so renova de fato quando esta perto de expirar).
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+    networks:
+      - web
+
+networks:
+  web:
+    driver: bridge

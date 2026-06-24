@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Deploy / infra (nunca commitar segredos e certificados) ###
+.env
+compose.override.yaml
+/data/
